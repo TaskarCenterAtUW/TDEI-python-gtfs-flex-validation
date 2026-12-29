@@ -1,632 +1,199 @@
 import os
+import json
 import shutil
 import unittest
 from pathlib import Path
-from src.config import Settings
 from unittest.mock import patch, MagicMock
+
 from src.gtfs_flex_validation import GTFSFlexValidation
 
 DOWNLOAD_FILE_PATH = f'{Path.cwd()}/downloads'
-SAVED_FILE_PATH = f'{Path.cwd()}/tests/unit_tests/test_files'
-
-SUCCESS_FILE_NAME = 'browncounty-mn-us--flex-v2.zip'
-MAC_SUCCESS_FILE_NAME = 'otterexpress-mn-us--flex-v2.zip'
-FAILURE_FILE_NAME = 'fail_schema_1.zip'
-
-SUCCESS2_FILE_NAME = 'flex-good.zip'
-FAIL2_FILE_NAME = 'flex-bad-specificerror.zip'
-FAIL3_FILE_NAME = 'flex-bad-foreignkey.zip'
-FAIL4_FILE_NAME = 'flex-bad-filename.zip'
 
 
-class TestBadFile4(unittest.TestCase):
+def notice(code, severity, **sample):
+    return {'code': code, 'severity': severity, 'totalNotices': 1, 'sampleNotices': [sample] if sample else []}
 
-    @patch.object(GTFSFlexValidation, 'download_single_file')
-    def setUp(self, mock_download_single_file):
-        os.makedirs(DOWNLOAD_FILE_PATH, exist_ok=True)
-        source = f'{SAVED_FILE_PATH}/{FAIL4_FILE_NAME}'
-        destination = f'{DOWNLOAD_FILE_PATH}/{FAIL4_FILE_NAME}'
 
-        if not os.path.isfile(destination):
-            shutil.copyfile(source, destination)
+def md_result(error=None, info=None, version='8.0.1', output_dir=None):
+    result = MagicMock()
+    result.error = error
+    result.info = info if info is not None else (error or [])
+    result.validator_version = version
+    result.output_dir = output_dir
+    return result
 
-        file_path = f'{DOWNLOAD_FILE_PATH}/{FAIL4_FILE_NAME}'
 
-        with patch.object(GTFSFlexValidation, '__init__', return_value=None):
-            self.validator = GTFSFlexValidation(file_path=file_path, storage_client=MagicMock())
-            self.validator.file_path = file_path
-            self.validator.file_relative_path = FAIL4_FILE_NAME
-            self.validator.container_name = None
-            self.validator.settings = MagicMock()
-            mock_download_single_file.return_value = file_path
+def make_validator(file_relative_path='feed.zip'):
+    with patch.object(GTFSFlexValidation, '__init__', return_value=None):
+        validator = GTFSFlexValidation()
+    validator.file_path = f'gtfsflex/tests/{file_relative_path}'
+    validator.file_relative_path = file_relative_path
+    validator.container_name = 'gtfsflex'
+    validator.client = MagicMock()
+    validator.settings = MagicMock()
+    validator.report = None
+    validator.report_url = None
+    return validator
 
-    def tearDown(self):
-        pass
 
-    def test(self):
-        # Arrange
-        source = f'{SAVED_FILE_PATH}/{FAIL4_FILE_NAME}'
-        destination = f'{DOWNLOAD_FILE_PATH}/{FAIL4_FILE_NAME}'
+class TestCheckFeed(unittest.TestCase):
 
-        if not os.path.isfile(destination):
-            shutil.copyfile(source, destination)
+    @patch('src.gtfs_flex_validation.MobilityDataValidator')
+    def test_error_in_flex_data_fails_the_upload(self, mock_validator):
+        mock_validator.return_value.validate.return_value = md_result(
+            error=[notice('duplicate_key', 'ERROR', filename='location_groups.txt')])
 
-        file_path = f'{SAVED_FILE_PATH}/{FAIL4_FILE_NAME}'
+        is_valid, message, report = GTFSFlexValidation.check_feed('feed.zip', 'feed.zip', '/out')
 
-        expected_downloaded_file_path = file_path
-        self.validator.download_single_file = MagicMock(return_value=expected_downloaded_file_path)
-        GTFSFlexValidation.clean_up = MagicMock()
-
-        # Act
-        is_valid, errors = self.validator.validate()
-
-        # Assert
         self.assertFalse(is_valid)
+        self.assertIn('duplicate_key', message)
+        self.assertFalse(report.summary['valid'])
 
+    @patch('src.gtfs_flex_validation.MobilityDataValidator')
+    def test_downgradable_non_flex_error_passes(self, mock_validator):
+        mock_validator.return_value.validate.return_value = md_result(
+            error=[notice('decreasing_or_equal_stop_time_distance', 'ERROR', filename='stop_times.txt')])
 
-class TestBadFile3(unittest.TestCase):
+        is_valid, message, report = GTFSFlexValidation.check_feed('feed.zip', 'feed.zip', '/out')
 
-    @patch.object(GTFSFlexValidation, 'download_single_file')
-    def setUp(self, mock_download_single_file):
-        os.makedirs(DOWNLOAD_FILE_PATH, exist_ok=True)
-        source = f'{SAVED_FILE_PATH}/{FAIL3_FILE_NAME}'
-        destination = f'{DOWNLOAD_FILE_PATH}/{FAIL3_FILE_NAME}'
-
-        if not os.path.isfile(destination):
-            shutil.copyfile(source, destination)
-
-        file_path = f'{DOWNLOAD_FILE_PATH}/{FAIL3_FILE_NAME}'
-
-        with patch.object(GTFSFlexValidation, '__init__', return_value=None):
-            self.validator = GTFSFlexValidation(file_path=file_path, storage_client=MagicMock())
-            self.validator.file_path = file_path
-            self.validator.file_relative_path = FAIL3_FILE_NAME
-            self.validator.container_name = None
-            self.validator.settings = MagicMock()
-            mock_download_single_file.return_value = file_path
-
-    def tearDown(self):
-        pass
-
-    def test(self):
-        # Arrange
-        source = f'{SAVED_FILE_PATH}/{FAIL3_FILE_NAME}'
-        destination = f'{DOWNLOAD_FILE_PATH}/{FAIL3_FILE_NAME}'
-
-        if not os.path.isfile(destination):
-            shutil.copyfile(source, destination)
-
-        file_path = f'{SAVED_FILE_PATH}/{FAIL3_FILE_NAME}'
-
-        expected_downloaded_file_path = file_path
-        self.validator.download_single_file = MagicMock(return_value=expected_downloaded_file_path)
-        GTFSFlexValidation.clean_up = MagicMock()
-
-        # Act
-        is_valid, errors = self.validator.validate()
-
-        # Assert
-        self.assertFalse(is_valid)
-
-
-class TestBadFile2(unittest.TestCase):
-
-    @patch.object(GTFSFlexValidation, 'download_single_file')
-    def setUp(self, mock_download_single_file):
-        os.makedirs(DOWNLOAD_FILE_PATH, exist_ok=True)
-        source = f'{SAVED_FILE_PATH}/{FAIL2_FILE_NAME}'
-        destination = f'{DOWNLOAD_FILE_PATH}/{FAIL2_FILE_NAME}'
-
-        if not os.path.isfile(destination):
-            shutil.copyfile(source, destination)
-
-        file_path = f'{DOWNLOAD_FILE_PATH}/{FAIL2_FILE_NAME}'
-
-        with patch.object(GTFSFlexValidation, '__init__', return_value=None):
-            self.validator = GTFSFlexValidation(file_path=file_path, storage_client=MagicMock())
-            self.validator.file_path = file_path
-            self.validator.file_relative_path = FAIL2_FILE_NAME
-            self.validator.container_name = None
-            self.validator.settings = MagicMock()
-            mock_download_single_file.return_value = file_path
-
-    def tearDown(self):
-        pass
-
-    def test(self):
-        # Arrange
-        source = f'{SAVED_FILE_PATH}/{FAIL2_FILE_NAME}'
-        destination = f'{DOWNLOAD_FILE_PATH}/{FAIL2_FILE_NAME}'
-
-        if not os.path.isfile(destination):
-            shutil.copyfile(source, destination)
-
-        file_path = f'{SAVED_FILE_PATH}/{FAIL2_FILE_NAME}'
-
-        expected_downloaded_file_path = file_path
-        self.validator.download_single_file = MagicMock(return_value=expected_downloaded_file_path)
-        GTFSFlexValidation.clean_up = MagicMock()
-
-        # Act
-        is_valid, errors = self.validator.validate()
-
-        # Assert
         self.assertTrue(is_valid)
+        self.assertEqual(message, '')
 
+    @patch('src.gtfs_flex_validation.MobilityDataValidator')
+    def test_flex_fatal_code_fails(self, mock_validator):
+        mock_validator.return_value.validate.return_value = md_result(
+            error=[notice('invalid_geometry', 'ERROR', filename='trips.txt')])
 
-class TestGoodFile2(unittest.TestCase):
+        is_valid, _, _ = GTFSFlexValidation.check_feed('feed.zip', 'feed.zip', '/out')
 
-    @patch.object(GTFSFlexValidation, 'download_single_file')
-    def setUp(self, mock_download_single_file):
-        os.makedirs(DOWNLOAD_FILE_PATH, exist_ok=True)
-        source = f'{SAVED_FILE_PATH}/{SUCCESS2_FILE_NAME}'
-        destination = f'{DOWNLOAD_FILE_PATH}/{SUCCESS2_FILE_NAME}'
+        self.assertFalse(is_valid)
 
-        if not os.path.isfile(destination):
-            shutil.copyfile(source, destination)
+    @patch('src.gtfs_flex_validation.MobilityDataValidator')
+    def test_no_errors_passes(self, mock_validator):
+        mock_validator.return_value.validate.return_value = md_result(
+            error=None, info=[notice('expired_calendar', 'WARNING')])
 
-        file_path = f'{DOWNLOAD_FILE_PATH}/{SUCCESS2_FILE_NAME}'
+        is_valid, message, report = GTFSFlexValidation.check_feed('feed.zip', 'feed.zip', '/out')
 
-        with patch.object(GTFSFlexValidation, '__init__', return_value=None):
-            self.validator = GTFSFlexValidation(file_path=file_path, storage_client=MagicMock())
-            self.validator.file_path = file_path
-            self.validator.file_relative_path = SUCCESS2_FILE_NAME
-            self.validator.container_name = None
-            self.validator.settings = MagicMock()
-            mock_download_single_file.return_value = file_path
-
-    def tearDown(self):
-        pass
-
-    def test(self):
-        # Arrange
-        source = f'{SAVED_FILE_PATH}/{SUCCESS2_FILE_NAME}'
-        destination = f'{DOWNLOAD_FILE_PATH}/{SUCCESS2_FILE_NAME}'
-
-        if not os.path.isfile(destination):
-            shutil.copyfile(source, destination)
-
-        file_path = f'{SAVED_FILE_PATH}/{SUCCESS2_FILE_NAME}'
-
-        expected_downloaded_file_path = file_path
-        self.validator.download_single_file = MagicMock(return_value=expected_downloaded_file_path)
-        GTFSFlexValidation.clean_up = MagicMock()
-
-        # Act
-        is_valid, errors = self.validator.validate()
-
-        # Assert
         self.assertTrue(is_valid)
+        self.assertEqual(message, '')
+        self.assertEqual(report.validator_version, '8.0.1')
+        self.assertEqual([n['code'] for n in report.notices], ['expired_calendar'])
 
 
-class TestSuccessWithMacOSFile(unittest.TestCase):
-    @patch.object(GTFSFlexValidation, 'download_single_file')
-    def setUp(self, mock_download_single_file):
-        os.makedirs(DOWNLOAD_FILE_PATH, exist_ok=True)
-        source = f'{SAVED_FILE_PATH}/{MAC_SUCCESS_FILE_NAME}'
-        destination = f'{DOWNLOAD_FILE_PATH}/{MAC_SUCCESS_FILE_NAME}'
+class TestValidate(unittest.TestCase):
 
-        if not os.path.isfile(destination):
-            shutil.copyfile(source, destination)
+    @patch('src.gtfs_flex_validation.MobilityDataValidator')
+    def test_validate_runs_md_uploads_report_and_returns_result(self, mock_validator):
+        mock_validator.return_value.validate.return_value = md_result(
+            error=[notice('foreign_key_violation', 'ERROR', childFilename='stops.txt')])
+        validator = make_validator('feed.zip')
+        report_file = MagicMock()
+        report_file.get_remote_url.return_value = 'https://blob/gtfsflex/tests/feed-validation-report-abcd1234.zip'
+        validator.client.create_file.return_value = report_file
+        validator.download_single_file = MagicMock(
+            return_value=os.path.join(DOWNLOAD_FILE_PATH, 'p', 'feed.zip'))
+        validator.clean_up = MagicMock()
 
-        file_path = f'{DOWNLOAD_FILE_PATH}/{MAC_SUCCESS_FILE_NAME}'
+        is_valid, message = validator.validate()
 
-        with patch.object(GTFSFlexValidation, '__init__', return_value=None):
-            self.validator = GTFSFlexValidation(file_path=file_path, storage_client=MagicMock())
-            self.validator.file_path = file_path
-            self.validator.file_relative_path = MAC_SUCCESS_FILE_NAME
-            self.validator.container_name = None
-            mock_download_single_file.return_value = file_path
-
-    def tearDown(self):
-        pass  # GTFSFlexValidation.clean_up(os.path.join(DOWNLOAD_FILE_PATH, self.validator.prefix))
-
-    def test_validate_with_valid_file(self):
-        # Arrange
-        file_path = f'{DOWNLOAD_FILE_PATH}/{MAC_SUCCESS_FILE_NAME}'
-        expected_downloaded_file_path = file_path
-        self.validator.download_single_file = MagicMock(return_value=expected_downloaded_file_path)
-        GTFSFlexValidation.clean_up = MagicMock()
-
-        # Act
-        is_valid, _ = self.validator.validate()
-
-        # Assert
-        self.assertTrue(is_valid)
-
-
-class TestSuccessGTFSFlexValidation(unittest.TestCase):
-
-    @patch.object(GTFSFlexValidation, 'download_single_file')
-    def setUp(self, mock_download_single_file):
-        os.makedirs(DOWNLOAD_FILE_PATH, exist_ok=True)
-        source = f'{SAVED_FILE_PATH}/{SUCCESS_FILE_NAME}'
-        destination = f'{DOWNLOAD_FILE_PATH}/{SUCCESS_FILE_NAME}'
-
-        if not os.path.isfile(destination):
-            shutil.copyfile(source, destination)
-
-        file_path = f'{DOWNLOAD_FILE_PATH}/{SUCCESS_FILE_NAME}'
-        dl_folder_path = os.path.join(DOWNLOAD_FILE_PATH, 'dummy-uuid')  # Mock the UUID generation
-        os.makedirs(dl_folder_path, exist_ok=True)  # Ensure this directory is created in the test
-
-        with patch.object(GTFSFlexValidation, '__init__', return_value=None):
-            self.validator = GTFSFlexValidation(file_path=file_path, storage_client=MagicMock())
-            self.validator.file_path = file_path
-            self.validator.file_relative_path = SUCCESS_FILE_NAME
-            self.validator.container_name = None
-            self.validator.prefix = Settings().get_unique_id()
-            mock_download_single_file.return_value = os.path.join(dl_folder_path, SUCCESS_FILE_NAME)
-
-    def tearDown(self):
-        GTFSFlexValidation.clean_up(os.path.join(DOWNLOAD_FILE_PATH, self.validator.prefix))
-
-    def test_validate_with_valid_file(self):
-        # Arrange
-        file_path = f'{DOWNLOAD_FILE_PATH}/{SUCCESS_FILE_NAME}'
-        expected_downloaded_file_path = file_path
-        self.validator.download_single_file = MagicMock(return_value=expected_downloaded_file_path)
-        GTFSFlexValidation.clean_up = MagicMock()
-
-        # Act
-        is_valid, _ = self.validator.validate()
-
-        # Assert
-        self.assertTrue(is_valid)
-
-    def test_is_gtfs_flex_valid_with_valid_file(self):
-        # Arrange
-        file_path = f'{DOWNLOAD_FILE_PATH}/{SUCCESS_FILE_NAME}'
-        expected_downloaded_file_path = file_path
-        self.validator.download_single_file = MagicMock(return_value=expected_downloaded_file_path)
-        GTFSFlexValidation.clean_up = MagicMock()
-
-        # Act
-        is_valid, _ = self.validator.validate()
-
-        # Assert
-        self.assertTrue(is_valid)
-        GTFSFlexValidation.clean_up.assert_called_once_with(file_path)
-
-    def test_download_single_file(self):
-        # Arrange
-        file_upload_path = DOWNLOAD_FILE_PATH
-        self.validator.storage_client = MagicMock()
-        self.validator.storage_client.get_file_from_url = MagicMock()
-        file = MagicMock()
-        file.file_path = 'text_file.txt'
-        file.get_stream = MagicMock(return_value=b'file_content')
-        self.validator.storage_client.get_file_from_url.return_value = file
-
-        # Act
-        downloaded_file_path = self.validator.download_single_file(file_upload_path=file_upload_path)
-
-        # Assert
-        self.validator.storage_client.get_file_from_url.assert_called_once_with(self.validator.container_name,
-                                                                                file_upload_path)
-        file.get_stream.assert_called_once()
-        with open(downloaded_file_path, 'rb') as f:
-            content = f.read()
-        self.assertEqual(content, b'file_content')
-
-    def test_clean_up_file(self):
-        # Arrange
-        file_upload_path = DOWNLOAD_FILE_PATH
-        text_file_path = f'{file_upload_path}/text_file.txt'
-        f = open(text_file_path, "w")
-        f.write("Sample text")
-        f.close()
-
-        # Act
-        GTFSFlexValidation.clean_up = MagicMock()
-
-        # Assert
-        # self.assertFalse(os.path.exists(text_file_path))
-
-    def test_clean_up_folder(self):
-        # Arrange
-        directory_name = 'temp'
-        directory_path = f'{DOWNLOAD_FILE_PATH}/{directory_name}'
-        is_exists = os.path.exists(directory_path)
-        if not is_exists:
-            os.makedirs(directory_path)
-
-        # Act
-        GTFSFlexValidation.clean_up = MagicMock()
-
-        # Assert
-        self.assertFalse(os.path.exists(directory_name))
-
-
-class TestFailureGTFSFlexValidation(unittest.TestCase):
-
-    @patch.object(GTFSFlexValidation, 'download_single_file')
-    def setUp(self, mock_download_single_file):
-        os.makedirs(DOWNLOAD_FILE_PATH, exist_ok=True)
-        source = f'{SAVED_FILE_PATH}/{FAILURE_FILE_NAME}'
-        destination = f'{DOWNLOAD_FILE_PATH}/{FAILURE_FILE_NAME}'
-
-        if not os.path.isfile(destination):
-            shutil.copyfile(source, destination)
-
-        file_path = f'{DOWNLOAD_FILE_PATH}/{FAILURE_FILE_NAME}'
-
-        with patch.object(GTFSFlexValidation, '__init__', return_value=None):
-            self.validator = GTFSFlexValidation(file_path=file_path, storage_client=MagicMock())
-            self.validator.file_path = file_path
-            self.validator.file_relative_path = FAILURE_FILE_NAME
-            self.validator.container_name = None
-            self.validator.settings = MagicMock()
-            mock_download_single_file.return_value = file_path
-
-    def tearDown(self):
-        pass  # GTFSFlexValidation.clean_up(os.path.join(DOWNLOAD_FILE_PATH, self.validator.prefix))
-
-    def test_validate_with_invalid_file(self):
-        # Arrange
-        file_path = f'{DOWNLOAD_FILE_PATH}/{FAILURE_FILE_NAME}'
-        expected_downloaded_file_path = file_path
-        self.validator.download_single_file = MagicMock(return_value=expected_downloaded_file_path)
-        GTFSFlexValidation.clean_up = MagicMock()
-
-        # Act
-        is_valid, _ = self.validator.validate()
-
-        # Assert
         self.assertFalse(is_valid)
+        self.assertIn('foreign_key_violation', message)
+        self.assertIsNotNone(validator.report)
+        self.assertEqual(validator.report_url,
+                         'https://blob/gtfsflex/tests/feed-validation-report-abcd1234.zip')
+        report_file.upload.assert_called_once()
 
-    def test_is_gtfs_pathways_valid_with_invalid_zip_file(self):
-        # Arrange
-        file_path = f'{DOWNLOAD_FILE_PATH}/{FAILURE_FILE_NAME}'
-        expected_downloaded_file_path = file_path
-        self.validator.download_single_file = MagicMock(return_value=expected_downloaded_file_path)
-        GTFSFlexValidation.clean_up = MagicMock()
+    def test_non_zip_is_invalid(self):
+        validator = make_validator('feed.txt')
+        validator.download_single_file = MagicMock()
 
-        # Act
-        is_valid, _ = self.validator.validate()
+        is_valid, _ = validator.validate()
 
-        # Assert
         self.assertFalse(is_valid)
-        GTFSFlexValidation.clean_up.assert_called_once_with(file_path)
-
-    def test_is_gtfs_pathways_valid_with_invalid_format_file(self):
-        # Arrange
-        file_path = f'{SAVED_FILE_PATH}/gtfs-flex-upload.json'
-        expected_downloaded_file_path = file_path
-        self.validator.download_single_file = MagicMock(return_value=expected_downloaded_file_path)
-        GTFSFlexValidation.clean_up = MagicMock()
-
-        # Act
-        is_valid, _ = self.validator.validate()
-
-        # Assert
-        self.assertFalse(is_valid)
-        GTFSFlexValidation.clean_up.assert_called_once_with(file_path)
-
-    def test_download_single_file_exception(self):
-        # Arrange
-        file_upload_path = DOWNLOAD_FILE_PATH
-        self.validator.storage_client = MagicMock()
-        self.validator.storage_client.get_file_from_url = MagicMock()
-        file = MagicMock()
-        file.file_path = 'text_file.txt'
-        file.get_stream = MagicMock(side_effect=FileNotFoundError('Mocked FileNotFoundError'))
-        self.validator.storage_client.get_file_from_url.return_value = file
-
-        dl_folder_path = os.path.join(DOWNLOAD_FILE_PATH)
-        os.makedirs(dl_folder_path, exist_ok=True)
-
-    def test_clean_up_non_existent_path(self):
-        # Arrange
-        non_existent_path = f'{DOWNLOAD_FILE_PATH}/non_existent_file_or_folder'
-
-        # Act
-        try:
-            GTFSFlexValidation.clean_up(non_existent_path)
-            success = True
-        except Exception:
-            success = False
-
-        # Assert
-        self.assertTrue(success)
-
-    def test_download_single_file_file_not_found_exception(self):
-        # Arrange
-        self.validator.storage_client = MagicMock()
-        self.validator.storage_client.get_file_from_url = MagicMock()
-        self.validator.storage_client.get_file_from_url.side_effect = FileNotFoundError('File not found')
-        self.validator.prefix = Settings().get_unique_id()
-
-        # Act & Assert
-        with self.assertRaises(FileNotFoundError):
-            self.validator.download_single_file(file_upload_path='mock_nonexistent_file')
-
-    @patch('src.gtfs_flex_validation.CanonicalValidator')
-    def test_is_gtfs_flex_valid_with_errors(self, mock_canonical_validator):
-        # Arrange
-        mock_result = MagicMock()
-        mock_result.status = False
-        mock_result.error = [
-            {'code': 'INVALID_FIELD', 'sampleNotices': [{'fieldName': 'invalid_field', 'filename': 'flex_data'}]}
-        ]
-        mock_canonical_validator.return_value.validate.return_value = mock_result
-
-        expected_downloaded_file_path = f'{SAVED_FILE_PATH}/fail_schema_1.zip'
-        self.validator.download_single_file = MagicMock(return_value=expected_downloaded_file_path)
-
-        # Act
-        is_valid, validation_message = self.validator.is_gtfs_flex_valid()
-
-        # Assert
-        self.assertFalse(is_valid)
-        self.assertIn('INVALID_FIELD', validation_message)
-
-    @patch('src.gtfs_flex_validation.CanonicalValidator')
-    def test_is_gtfs_flex_valid_with_pathways_items(self, mock_canonical_validator):
-        # Arrange
-        mock_result = MagicMock()
-        mock_result.status = False
-        mock_result.error = [
-            {'code': 'INVALID_FIELD',
-             'sampleNotices': [{'fieldName': 'start_pickup_dropoff_window', 'filename': 'stop_times.txt'},
-                               {'fieldName': 'end_pickup_dropoff_window', 'filename': 'stop_times.txt'}]}
-        ]
-        mock_canonical_validator.return_value.validate.return_value = mock_result
-
-        expected_downloaded_file_path = f'{SAVED_FILE_PATH}/fail_schema_1.zip'
-        self.validator.download_single_file = MagicMock(return_value=expected_downloaded_file_path)
-
-        # Act
-        is_valid, validation_message = self.validator.is_gtfs_flex_valid()
-
-        # Assert
-        self.assertFalse(is_valid)
-        self.assertIn('INVALID_FIELD', validation_message)
-
-    @patch('src.gtfs_flex_validation.CanonicalValidator')
-    def test_is_gtfs_flex_valid_with_pathways_parent_items(self, mock_canonical_validator):
-        # Arrange
-        mock_result = MagicMock()
-        mock_result.status = False
-        mock_result.error = [
-            {'code': 'INVALID_FIELD',
-             'sampleNotices': [{'fieldName': 'start_pickup_dropoff_window', 'childFilename': 'locations.geojson'},
-                               {'fieldName': 'end_pickup_dropoff_window', 'childFilename': 'booking_rules.txt'}]}
-        ]
-        mock_canonical_validator.return_value.validate.return_value = mock_result
-
-        expected_downloaded_file_path = f'{SAVED_FILE_PATH}/fail_schema_1.zip'
-        self.validator.download_single_file = MagicMock(return_value=expected_downloaded_file_path)
-
-        # Act
-        is_valid, validation_message = self.validator.is_gtfs_flex_valid()
-
-        # Assert
-        self.assertFalse(is_valid)
-        self.assertIn('INVALID_FIELD', validation_message)
-
-    @patch('src.gtfs_flex_validation.CanonicalValidator')
-    def test_is_gtfs_flex_valid_with_no_errors(self, mock_canonical_validator):
-        # Arrange
-        mock_result = MagicMock()
-        mock_result.status = True
-        mock_result.error = []
-        mock_canonical_validator.return_value.validate.return_value = mock_result
-
-        expected_downloaded_file_path = f'{SAVED_FILE_PATH}/{SUCCESS2_FILE_NAME}'
-        self.validator.download_single_file = MagicMock(return_value=expected_downloaded_file_path)
-
-        # Act
-        is_valid, validation_message = self.validator.is_gtfs_flex_valid()
-
-        # Assert
-        self.assertTrue(is_valid)
-
-    def test_is_gtfs_flex_valid_with_invalid_file_extension(self):
-        self.validator.file_relative_path = f'{SAVED_FILE_PATH}/fail_schema_1.txt'
-
-        # Act
-        is_valid, validation_message = self.validator.is_gtfs_flex_valid()
-
-        # Assert
-        self.assertFalse(is_valid)
-
-    @patch.object(GTFSFlexValidation, 'is_gtfs_flex_valid')
-    def test_validate_facade(self, mock_is_gtfs_flex_valid):
-        # Arrange
-        mock_is_gtfs_flex_valid.return_value = (True, 'Valid file')
-
-        # Act
-        is_valid, validation_message = self.validator.validate()
-
-        # Assert
-        mock_is_gtfs_flex_valid.assert_called_once()
-        self.assertTrue(is_valid)
-        self.assertEqual(validation_message, 'Valid file')
-
-    @patch('os.makedirs')
-    @patch('builtins.open', new_callable=MagicMock)
-    def test_download_single_file_creates_directory(self, mock_open, mock_makedirs):
-        # Arrange
-        mock_file = MagicMock()
-        mock_file.file_path = 'file.zip'
-        mock_file.get_stream = MagicMock(return_value=b'file_content')
-
-        self.validator.storage_client = MagicMock()
-        self.validator.storage_client.get_file_from_url = MagicMock(return_value=mock_file)
-
-        self.validator.prefix = "test-prefix"  # Mock prefix
-        expected_dl_folder_path = f"{DOWNLOAD_FILE_PATH}/{self.validator.prefix}"
-        expected_file_path = f"{expected_dl_folder_path}/file.zip"
-
-        # Act
-        downloaded_file_path = self.validator.download_single_file(file_upload_path='mock_file.zip')
-
-        # Assert
-        mock_makedirs.assert_called_once_with(expected_dl_folder_path, exist_ok=True)
-        mock_open.assert_called_once_with(expected_file_path, 'wb')
-        self.assertEqual(downloaded_file_path, expected_file_path)
-        mock_file.get_stream.assert_called_once()
+        validator.download_single_file.assert_not_called()
 
 
-class TestGTFSFlexValidationInit(unittest.TestCase):
+class TestReportUpload(unittest.TestCase):
+
+    def test_report_blob_name_is_next_to_the_feed(self):
+        validator = make_validator('feed.zip')
+        validator.file_path = 'gtfsflex/tdei/a/feed.zip'
+        name = validator.report_blob_name()
+        self.assertTrue(name.startswith('tdei/a/feed-validation-report-'))
+        self.assertTrue(name.endswith('.zip'))
+
+    def test_upload_report_returns_none_without_a_container(self):
+        validator = make_validator('feed.zip')
+        validator.client = None
+        self.assertIsNone(validator.upload_report(MagicMock()))
+
+
+class TestHelpers(unittest.TestCase):
+
+    def test_parse_validation_errors_reads_json_text(self):
+        self.assertEqual(GTFSFlexValidation.parse_validation_errors('[{"code": "X", "sampleNotices": []}]'),
+                         [{'code': 'X', 'sampleNotices': []}])
+
+    def test_parse_validation_errors_passes_through_lists(self):
+        value = [{'code': 'X'}]
+        self.assertIs(GTFSFlexValidation.parse_validation_errors(value), value)
+
+    def test_format_validation_errors_serializes_as_json_text(self):
+        message = GTFSFlexValidation.format_validation_errors([{'code': 'X'}])
+        self.assertEqual(json.loads(message), [{'code': 'X'}])
+        self.assertFalse(message.startswith('"'))
+
+    def test_clean_up_ignores_a_missing_path(self):
+        GTFSFlexValidation.clean_up(f'{DOWNLOAD_FILE_PATH}/does-not-exist')  # must not raise
+
+
+class TestInit(unittest.TestCase):
+
     @patch('src.gtfs_flex_validation.Settings')
-    def test_initialization(self, mock_settings):
-        # Arrange
+    def test_initialization_generates_a_prefix(self, mock_settings):
         mock_storage_client = MagicMock()
-        mock_container = MagicMock()
-        mock_storage_client.get_container.return_value = mock_container
+        mock_settings.return_value.storage_container_name = 'test_container'
+        mock_settings.return_value.get_unique_id.return_value = 'unique_prefix'
 
-        mock_settings_instance = mock_settings.return_value
-        mock_settings_instance.storage_container_name = "test_container"
-        mock_settings_instance.get_unique_id.return_value = "unique_prefix"
+        validator = GTFSFlexValidation(file_path='path/to/file.zip', storage_client=mock_storage_client, prefix=None)
 
-        file_path = "path/to/file.zip"
-
-        # Act
-        validation_instance = GTFSFlexValidation(
-            file_path=file_path,
-            storage_client=mock_storage_client,
-            prefix=None
-        )
-
-        # Assert
-        self.assertEqual(validation_instance.file_path, file_path)
-        self.assertEqual(validation_instance.file_relative_path, "file.zip")
-        self.assertEqual(validation_instance.container_name, "test_container")
-        self.assertEqual(validation_instance.prefix, "unique_prefix")
-        self.assertEqual(validation_instance.client, mock_container)
-
-        mock_storage_client.get_container.assert_called_once_with(container_name="test_container")
-        mock_settings_instance.get_unique_id.assert_called_once()
+        self.assertEqual(validator.file_relative_path, 'file.zip')
+        self.assertEqual(validator.container_name, 'test_container')
+        self.assertEqual(validator.prefix, 'unique_prefix')
+        self.assertIsNone(validator.report)
+        self.assertIsNone(validator.report_url)
 
     @patch('src.gtfs_flex_validation.Settings')
     def test_initialization_with_prefix(self, mock_settings):
-        # Arrange
-        mock_storage_client = MagicMock()
-        mock_container = MagicMock()
-        mock_storage_client.get_container.return_value = mock_container
+        mock_settings.return_value.storage_container_name = 'test_container'
 
-        mock_settings_instance = mock_settings.return_value
-        mock_settings_instance.storage_container_name = "test_container"
+        validator = GTFSFlexValidation(file_path='path/to/file.zip', storage_client=MagicMock(), prefix='custom')
 
-        file_path = "path/to/file.zip"
-        custom_prefix = "custom_prefix"
+        self.assertEqual(validator.prefix, 'custom')
+        mock_settings.return_value.get_unique_id.assert_not_called()
 
-        # Act
-        validation_instance = GTFSFlexValidation(
-            file_path=file_path,
-            storage_client=mock_storage_client,
-            prefix=custom_prefix
-        )
 
-        # Assert
-        self.assertEqual(validation_instance.prefix, custom_prefix)
-        self.assertEqual(validation_instance.container_name, "test_container")
-        self.assertEqual(validation_instance.file_relative_path, "file.zip")
+class TestDownload(unittest.TestCase):
 
-        mock_storage_client.get_container.assert_called_once_with(container_name="test_container")
-        mock_settings_instance.get_unique_id.assert_not_called()
+    def setUp(self):
+        os.makedirs(DOWNLOAD_FILE_PATH, exist_ok=True)
+
+    def test_download_single_file_writes_the_feed(self):
+        validator = make_validator('feed.zip')
+        validator.prefix = 'test-prefix'
+        file = MagicMock()
+        file.file_path = 'feed.zip'
+        file.get_stream.return_value = b'content'
+        validator.storage_client = MagicMock()
+        validator.storage_client.get_file_from_url.return_value = file
+
+        path = validator.download_single_file(file_upload_path='mock')
+
+        self.assertEqual(path, f'{DOWNLOAD_FILE_PATH}/test-prefix/feed.zip')
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), b'content')
+        shutil.rmtree(f'{DOWNLOAD_FILE_PATH}/test-prefix', ignore_errors=True)
 
 
 if __name__ == '__main__':
